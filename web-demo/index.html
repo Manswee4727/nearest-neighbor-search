@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>K-D Tree — Nearest Neighbor Demo</title>
+  <style>
+    body {
+      font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+      background: #F7F7F5;
+      color: #1A1A1A;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px;
+    }
+    h1 { font-size: 1.4rem; margin-bottom: 4px; }
+    p.sub { color: #666; margin-top: 0; max-width: 480px; text-align: center; }
+    .controls { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+    button {
+      background: #1A1A1A; color: white; border: none; padding: 8px 16px;
+      border-radius: 6px; font-size: 0.9rem; cursor: pointer;
+    }
+    button:hover { background: #333; }
+    #status { font-size: 0.85rem; color: #555; }
+    svg {
+      background: white;
+      border: 1px solid #DDD;
+      border-radius: 10px;
+      cursor: crosshair;
+    }
+  </style>
+</head>
+<body>
+  <h1>K-D Tree: Nearest Neighbor Search</h1>
+  <p class="sub">Click anywhere in the box below. The k-d tree instantly finds the closest point, checking far fewer points than comparing against every single one.</p>
+
+  <div class="controls">
+    <button id="newPointsBtn">New random points</button>
+    <span id="status">Click anywhere in the box to find its nearest neighbor</span>
+  </div>
+
+  <svg id="plane" viewBox="0 0 400 400" width="400" height="400"></svg>
+
+  <script>
+    const plane = document.getElementById("plane");
+    const status = document.getElementById("status");
+    let points, tree;
+
+    function dist(a, b, counter) {
+      if (counter) counter.n++;
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function buildKD(pts, depth) {
+      if (pts.length === 0) return null;
+      const axis = depth % 2;
+      pts.sort((a, b) => (axis === 0 ? a.x - b.x : a.y - b.y));
+      const mid = Math.floor(pts.length / 2);
+      return {
+        point: pts[mid],
+        axis: axis,
+        left: buildKD(pts.slice(0, mid), depth + 1),
+        right: buildKD(pts.slice(mid + 1), depth + 1)
+      };
+    }
+
+    function nearest(node, target, depth, best, counter) {
+      if (!node) return best;
+      const d = dist(node.point, target, counter);
+      if (!best || d < dist(best, target, counter)) best = node.point;
+      const axis = depth % 2;
+      const diff = axis === 0 ? target.x - node.point.x : target.y - node.point.y;
+      const nearSide = diff < 0 ? node.left : node.right;
+      const farSide = diff < 0 ? node.right : node.left;
+      best = nearest(nearSide, target, depth + 1, best, counter);
+      if (Math.abs(diff) < dist(best, target, counter)) {
+        best = nearest(farSide, target, depth + 1, best, counter);
+      }
+      return best;
+    }
+
+    function collectLines(node, bounds, lines) {
+      if (!node) return;
+      const p = node.point;
+      if (node.axis === 0) {
+        lines.push({ x1: p.x, y1: bounds.ymin, x2: p.x, y2: bounds.ymax });
+        collectLines(node.left, { ...bounds, xmax: p.x }, lines);
+        collectLines(node.right, { ...bounds, xmin: p.x }, lines);
+      } else {
+        lines.push({ x1: bounds.xmin, y1: p.y, x2: bounds.xmax, y2: p.y });
+        collectLines(node.left, { ...bounds, ymax: p.y }, lines);
+        collectLines(node.right, { ...bounds, ymin: p.y }, lines);
+      }
+    }
+
+    function setup() {
+      points = Array.from({ length: 20 }, () => ({ x: 20 + Math.random() * 360, y: 20 + Math.random() * 360 }));
+      tree = buildKD(points.slice(), 0);
+      draw();
+      status.textContent = "Click anywhere in the box to find its nearest neighbor";
+    }
+
+    function draw(query, nearestPt) {
+      plane.innerHTML = "";
+      const lines = [];
+      collectLines(tree, { xmin: 0, xmax: 400, ymin: 0, ymax: 400 }, lines);
+      for (const l of lines) {
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", l.x1);
+        line.setAttribute("y1", l.y1);
+        line.setAttribute("x2", l.x2);
+        line.setAttribute("y2", l.y2);
+        line.setAttribute("stroke", "#E5E5E0");
+        line.setAttribute("stroke-width", "1");
+        plane.appendChild(line);
+      }
+      for (const p of points) {
+        const isNearest = nearestPt && p.x === nearestPt.x && p.y === nearestPt.y;
+        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        circle.setAttribute("cx", p.x);
+        circle.setAttribute("cy", p.y);
+        circle.setAttribute("r", isNearest ? 6 : 4);
+        circle.setAttribute("fill", isNearest ? "#1A7F6B" : "#888");
+        plane.appendChild(circle);
+      }
+      if (query) {
+        const qc = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        qc.setAttribute("cx", query.x);
+        qc.setAttribute("cy", query.y);
+        qc.setAttribute("r", 5);
+        qc.setAttribute("fill", "#D14343");
+        plane.appendChild(qc);
+        if (nearestPt) {
+          const connector = document.createElementNS("http://www.w3.org/2000/svg", "line");
+          connector.setAttribute("x1", query.x);
+          connector.setAttribute("y1", query.y);
+          connector.setAttribute("x2", nearestPt.x);
+          connector.setAttribute("y2", nearestPt.y);
+          connector.setAttribute("stroke", "#1A7F6B");
+          connector.setAttribute("stroke-width", "1.5");
+          connector.setAttribute("stroke-dasharray", "4 3");
+          plane.appendChild(connector);
+        }
+      }
+    }
+
+    plane.addEventListener("click", (e) => {
+      const rect = plane.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width * 400;
+      const y = (e.clientY - rect.top) / rect.height * 400;
+      const query = { x, y };
+      const counter = { n: 0 };
+      const found = nearest(tree, query, 0, null, counter);
+      draw(query, found);
+      status.textContent = "Found using " + counter.n + " distance checks, instead of " + points.length + " (brute force).";
+    });
+
+    document.getElementById("newPointsBtn").addEventListener("click", setup);
+    setup();
+  </script>
+</body>
+</html>
